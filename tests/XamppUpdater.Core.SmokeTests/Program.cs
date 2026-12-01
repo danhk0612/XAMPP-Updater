@@ -13,6 +13,7 @@ if (args.Contains("--http-probe-only"))
 }
 
 var failures = new List<string>();
+await MariaDbLogicalBackupSmoke.CheckFailedDumpWriteAsync();
 
 CheckVersion(XamppComponentType.Apache, "Server version: Apache/2.4.65 (Win64)", "2.4.65");
 CheckVersion(XamppComponentType.Php, "PHP 8.4.12 (cli) (built: Aug 26 2026 10:00:00)", "8.4.12");

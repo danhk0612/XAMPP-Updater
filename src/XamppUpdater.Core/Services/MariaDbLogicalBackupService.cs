@@ -132,7 +132,6 @@ public sealed class MariaDbLogicalBackupService : IMariaDbLogicalBackupService
             }
 
             using var process = new Process { StartInfo = startInfo };
-            process.Start();
 
             string errorText;
             await using (var output = new FileStream(
@@ -143,13 +142,8 @@ public sealed class MariaDbLogicalBackupService : IMariaDbLogicalBackupService
                              81920,
                              useAsync: true))
             {
-                var copyTask = process.StandardOutput.BaseStream.CopyToAsync(output, cancellationToken);
-                var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-
-                await process.WaitForExitAsync(cancellationToken);
-                await copyTask;
-                await output.FlushAsync(cancellationToken);
-                errorText = await errorTask;
+                process.Start();
+                errorText = await CopyDumpOutputAsync(process, output, cancellationToken);
             }
 
             if (process.ExitCode != 0)
@@ -168,6 +162,27 @@ public sealed class MariaDbLogicalBackupService : IMariaDbLogicalBackupService
             if (File.Exists(temporaryOutput)) File.Delete(temporaryOutput);
             if (optionFile is not null && File.Exists(optionFile)) File.Delete(optionFile);
         }
+    }
+
+    internal static async Task<string> CopyDumpOutputAsync(Process process, Stream output, CancellationToken token)
+    {
+        var stderr = process.StandardError.ReadToEndAsync();
+        try
+        {
+            await process.StandardOutput.BaseStream.CopyToAsync(output, token);
+            await output.FlushAsync(token);
+            await process.WaitForExitAsync(token);
+        }
+        catch
+        {
+            // A failed output file leaves the dump blocked on its stdout pipe.
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) when (process.HasExited) { }
+            await process.WaitForExitAsync();
+            await stderr;
+            throw;
+        }
+        return await stderr;
     }
 
     private static string? FindDumpExecutable(string componentRoot)
